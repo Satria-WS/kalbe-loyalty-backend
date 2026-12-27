@@ -1,0 +1,120 @@
+name: Deploy
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: kalbe_inventory
+          MYSQL_USER: kalbe_app
+          MYSQL_PASSWORD: kalbe_cd_password
+          MYSQL_ROOT_PASSWORD: kalbe_cd_root_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -ukalbe_app -pkalbe_cd_password --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      DATABASE_URL: mysql://kalbe_app:kalbe_cd_password@127.0.0.1:3306/kalbe_inventory
+      NODE_ENV: test
+      SECRET_KEY: cd-test-secret
+      JWT_EXPIRED: "86400"
+      RATE_LIMIT_WINDOWMS: "900000"
+      RATE_LIMIT_MAX: "100"
+      CORS_ORIGIN: http://localhost:5173
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm exec --workspace=apps/api -- prisma generate
+      - run: npm exec --workspace=apps/api -- prisma migrate deploy
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  migrate-production:
+    needs: validate
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm exec --workspace=apps/api -- prisma generate
+      - run: npm exec --workspace=apps/api -- prisma migrate deploy
+
+  publish-api:
+    needs: migrate-production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/kalbe-loyalty-api
+          tags: |
+            type=sha
+            type=raw,value=latest
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  deploy-web:
+    needs: validate
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    env:
+      VITE_API_URL: ${{ vars.VITE_API_URL || 'http://localhost:9000/api' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build --workspace=apps/web
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: apps/web/dist
+      - uses: actions/deploy-pages@v4
