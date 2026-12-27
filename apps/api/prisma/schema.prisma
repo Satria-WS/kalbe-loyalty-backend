@@ -1,0 +1,195 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum MovementType {
+  RECEIPT_IN
+  ISSUE_OUT
+  ADJUSTMENT_IN
+  ADJUSTMENT_OUT
+  RETURN_IN
+  RETURN_OUT
+  TRANSFER_OUT
+  TRANSFER_IN
+}
+
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  password      String
+  first_name    String
+  last_name     String?
+  address       String?
+  tokenVersion  Int       @default(0)
+  company       Company?  @relation(fields: [companyId], references: [id])
+  roles         Role[]
+  deleted_by_id String?
+  deleted_at    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  createdBy     String?
+  updatedBy     String?
+  companyId     String?
+}
+
+model Role {
+  id    Int    @id @default(autoincrement())
+  name  String @unique
+  users User[]
+}
+
+model Company {
+  id        String   @id @default(uuid())
+  name      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
+  updatedBy String?
+  User      User[]
+}
+
+model StorageLocation {
+  id                 String               @id @default(uuid())
+  code               String               @unique
+  name               String
+  description        String?
+  isActive           Boolean              @default(true)
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  createdBy          String?
+  updatedBy          String?
+  balances           StockBalance[]
+  ProductTransaction ProductTransaction[]
+}
+
+model StockBalance {
+  id         String          @id @default(uuid())
+  productId  String
+  locationId String
+  quantity   Int             @default(0)
+  updatedAt  DateTime        @updatedAt
+  product    Product         @relation(fields: [productId], references: [id])
+  location   StorageLocation @relation(fields: [locationId], references: [id])
+
+  @@unique([productId, locationId])
+}
+
+model Product {
+  id                 String               @id @default(uuid())
+  name               String
+  sku                String               @unique
+  originSku          String
+  image              String?
+  description        String?
+  active             Boolean              @default(true)
+  suppliers          Supplier[]
+  unitPrice          Int
+  sellingPrice       Int
+  tier               Tier                 @relation(fields: [tierId], references: [id])
+  weight             Int
+  category           Category              @relation(fields: [categoryId], references: [id])
+  packingCategory    Packing              @relation(fields: [packingId], references: [id])
+  deleted_by_id      String?
+  deleted_at         DateTime?
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  createdBy          String?
+  updatedBy          String?
+  packingId          String
+  categoryId         String
+  ProductTransaction ProductTransaction[]
+  StockBalance       StockBalance[]
+  tierId             String
+}
+
+model Tier {
+  id        String    @id @default(uuid())
+  name      String
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  createdBy String?
+  updatedBy String?
+  Product   Product[]
+}
+
+model ProductTransaction {
+  id                String               @id @default(uuid())
+  product           Product              @relation(fields: [productId], references: [id])
+  productId         String
+  location          StorageLocation      @relation(fields: [locationId], references: [id])
+  locationId        String
+  supplier          Supplier?            @relation(fields: [supplierId], references: [id])
+  supplierId        String?
+  type              MovementType
+  date              DateTime
+  postedAt          DateTime             @default(now())
+  quantity          Int
+  finalStock        Int
+  referenceNo       String?
+  transferGroupId   String?
+  reversalOfId      String?              @unique
+  reversalOf        ProductTransaction?  @relation("TransactionReversal", fields: [reversalOfId], references: [id])
+  reversedBy        ProductTransaction?  @relation("TransactionReversal")
+  remark            String?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+  createdBy         String?
+  updatedBy         String?
+
+  @@index([productId, locationId, postedAt])
+  @@index([transferGroupId])
+}
+
+model Category {
+  id          String    @id @default(uuid())
+  name        String
+  description String?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdBy   String?
+  updatedBy   String?
+  Product     Product[]
+}
+
+model Packing {
+  id        String    @id @default(uuid())
+  name      String
+  dimension String
+  price     Int
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  createdBy String?
+  updatedBy String?
+  Product   Product[]
+}
+
+model Supplier {
+  id                 String               @id @default(uuid())
+  name               String
+  address            String
+  telephone          String
+  email              String
+  contactPerson      String
+  isActive           Boolean              @default(true)
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  createdBy          String?
+  updatedBy          String?
+  Product            Product[]
+  ProductTransaction ProductTransaction[]
+}

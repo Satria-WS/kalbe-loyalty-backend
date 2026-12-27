@@ -1,4 +1,4 @@
-import { User } from '@prisma/client';
+import { Company, Role, User } from '@prisma/client';
 import { Request } from 'express';
 
 export interface LoginData {
@@ -17,9 +17,17 @@ export interface TokenData {
 }
 
 export interface DataStoredInToken {
-  _id: string;
+  sub?: string;
+  _id?: string;
+  roles?: string[];
+  tokenVersion?: number;
 }
 
+export type AuthUser = User & {
+  roles: Role[];
+  company: Company | null;
+};
+
 export interface RequestModified extends Request {
-  user: User;
+  user?: AuthUser;
 }

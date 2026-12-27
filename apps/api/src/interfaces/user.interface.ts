@@ -4,7 +4,7 @@ export interface UsersGetQuery {
   last_name?: string;
   email: string;
   current_page: number;
-  take: any;
+  take: number;
   cache: boolean;
 }
 
@@ -14,7 +14,7 @@ export interface UserPostBody {
   password?: string;
   address?: string;
   email?: string;
-  roles: any;
+  roles: number[];
   company?: string;
 }
 
@@ -23,6 +23,6 @@ export interface UserPutBody {
   last_name?: string;
   address?: string;
   email: string;
-  roles: any;
+  roles: number[];
   company: string;
 }

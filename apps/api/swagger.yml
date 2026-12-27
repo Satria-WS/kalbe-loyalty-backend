@@ -1,0 +1,201 @@
+openapi: 3.0.3
+info:
+  title: Kalbe Product & Inventory Management API
+  version: 1.0.0
+servers:
+  - url: http://localhost:9000
+paths:
+  /api/auth/login:
+    post:
+      summary: Login
+      responses:
+        "200":
+          description: Login successful
+  /api/auth/register:
+    post:
+      summary: Register user (admin only)
+      responses:
+        "201":
+          description: User created
+  /api/auth/me:
+    get:
+      summary: Current authenticated user
+      responses:
+        "200":
+          description: User profile
+  /api/auth/logout:
+    post:
+      summary: Logout and clear authorization cookie
+      responses:
+        "200":
+          description: Logged out
+  /api/auth/change-password:
+    post:
+      summary: Change password and revoke existing tokens
+      responses:
+        "200":
+          description: Password changed
+  /api/references/suppliers:
+    get:
+      summary: List suppliers
+      responses:
+        "200":
+          description: Supplier list
+  /api/references/tiers:
+    get:
+      summary: List tiers
+      responses:
+        "200":
+          description: Tier list
+  /api/references/categories:
+    get:
+      summary: List categories
+      responses:
+        "200":
+          description: Category list
+  /api/references/packings:
+    get:
+      summary: List packing categories
+      responses:
+        "200":
+          description: Packing list
+  /api/references/storage-locations:
+    get:
+      summary: List storage locations
+      responses:
+        "200":
+          description: Storage location list
+  /api/products:
+    get:
+      summary: List products
+      responses:
+        "200":
+          description: Paginated products
+    post:
+      summary: Create product (admin only)
+      responses:
+        "201":
+          description: Product created
+  /api/products/{id}:
+    get:
+      summary: Product detail
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Product detail
+    patch:
+      summary: Update product (admin only)
+      responses:
+        "200":
+          description: Product updated
+    delete:
+      summary: Soft delete product (admin only)
+      responses:
+        "200":
+          description: Product deleted
+  /api/products/{id}/status:
+    patch:
+      summary: Toggle product active status (admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Product status updated
+  /api/products/{productId}/transactions:
+    post:
+      summary: Record a single-SKU stock movement
+      parameters:
+        - name: productId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "201":
+          description: Movement recorded
+  /api/products/{productId}/transfers:
+    post:
+      summary: Record an atomic internal stock transfer
+      parameters:
+        - name: productId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "201":
+          description: Transfer recorded
+  /api/transactions:
+    get:
+      summary: Global transaction ledger
+      responses:
+        "200":
+          description: Transaction list
+  /api/transactions/{id}/reverse:
+    post:
+      summary: Reverse a transaction
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "201":
+          description: Reversal recorded
+  /api/dashboard/summary:
+    get:
+      summary: Dashboard summary
+      responses:
+        "200":
+          description: Dashboard data
+  /api/admin/users:
+    get:
+      summary: List users (admin only)
+      responses:
+        "200":
+          description: User list
+  /api/admin/users/{id}:
+    patch:
+      summary: Update user (admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: User updated
+    delete:
+      summary: Soft delete user (admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: User deleted
+  /api/admin/roles:
+    get:
+      summary: List roles (admin only)
+      responses:
+        "200":
+          description: Role list
+  /api/admin/companies:
+    get:
+      summary: List companies (admin only)
+      responses:
+        "200":
+          description: Company list

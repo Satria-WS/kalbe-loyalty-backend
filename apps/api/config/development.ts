@@ -5,7 +5,7 @@ const config = {
   env: 'development',
   secretKey: process.env.SECRET_KEY,
   cors: {
-    origin: 'http://localhost:4200',
+    origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
     credentials: true
   },
 
