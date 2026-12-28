@@ -4,7 +4,7 @@
 
 - Node.js/TypeScript Express 4 backend using CommonJS compilation.
 - Prisma ORM with MySQL.
-- Joi validation, bcrypt password hashing, JWT/cookie authentication, Helmet, CORS, compression, and rate limiting.
+- Zod validation (schemas + inferred TypeScript types), bcrypt password hashing, JWT/cookie authentication, Helmet, CORS, compression, and rate limiting.
 
 ## Working areas
 
@@ -13,7 +13,7 @@
 - `apps/api/src/controllers/`: Express routers and thin request handlers (validate -> call service -> respond).
 - `apps/api/src/services/`: business rules and multi-step database work (no `req`/`res`).
 - `apps/api/src/middlewares/`: authentication and authorization middleware.
-- `apps/api/src/validation/`: Joi schemas.
+- `apps/api/src/validation/`: Zod schemas and inferred input types (`common.ts` holds shared helpers).
 - `apps/api/src/interfaces/`: request and JWT data types.
 - `apps/api/src/utils/`: shared helpers (`prisma.ts`, `async-handler.ts`, `app-error.ts`, `validate.ts`, `pagination.ts`, `sanitize-user.ts`, `auth-token.ts`).
 - `apps/api/prisma/schema.prisma`: MySQL data model.
@@ -50,7 +50,7 @@ Before changes:
 - Preserve strict TypeScript settings and CommonJS module behavior.
 - Route feature handlers through `apps/api/src/routes.ts` and mount feature routers under `/api/`.
 - Use `apps/api/src/utils/prisma.ts` instead of constructing another Prisma client.
-- Use Joi validation before mutation handlers and existing `{ error }` / `{ message }` response patterns.
+- Use Zod validation before mutation handlers and existing `{ error }` / `{ message }` response patterns.
 - Use `RequestModified` for handlers that consume `req.user`.
 - Read authentication from the `Authorization` cookie or bearer header; protect routes with `isAuthenticated` when required.
 - Preserve soft-delete behavior: deleted records use `deleted_at` and `deleted_by_id`.
@@ -68,7 +68,7 @@ productsRouter.patch(
   isAdmin,
   asyncHandler(async (req, res) => {
     // 1. Validate input.
-    const body = validate<PatchProductBody>(productPatchValidation, req.body);
+    const body = validate(productPatchValidation, req.body);
 
     // 2. Check the record exists.
     const existing = await prisma.product.findFirst({
@@ -94,7 +94,7 @@ Rules:
 - Throw `AppError(statusCode, message)` for expected failures; never build `{ error }` responses by hand.
 - Success shape: `{ data }`; lists: `{ data, pagination }`; errors: `{ error: string }` (produced by `error-handler.ts`).
 - Status codes: 200 read/update, 201 create, 204 delete, 400 bad input, 401 auth, 404 missing, 409 conflict.
-- Apply Joi schemas only through `validate(schema, req.body)`. Schemas live in `apps/api/src/validation/`, never inline in controllers.
+- Apply Zod schemas only through `validate(schema, req.body)`; the body type is inferred from the schema (no manual `validate<Type>`). Schemas live in `apps/api/src/validation/`, never inline in controllers.
 - Use `parsePagination(req.query)` instead of manual page/pageSize parsing.
 - Use `RequestModified` for `req.user`; use `toUserProfile` / `removeSensitiveFields` for user responses.
 - Use guard clauses and early throws; avoid nested ternaries. Extract filter/update builders into named helper functions.
