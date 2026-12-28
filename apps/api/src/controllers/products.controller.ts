@@ -89,21 +89,7 @@ productsRouter.post(
   '/',
   isAdmin,
   asyncHandler(async (req, res) => {
-    const body = validate<{
-      name: string;
-      sku: string;
-      originSku: string;
-      image?: string | null;
-      description?: string | null;
-      active?: boolean;
-      unitPrice: number;
-      sellingPrice: number;
-      weight: number;
-      tierId: string;
-      categoryId: string;
-      packingId: string;
-      supplierIds?: string[];
-    }>(productCreateValidation, req.body);
+    const body = validate(productCreateValidation, req.body);
 
     const product = await prisma.product.create({
       data: {
@@ -133,21 +119,7 @@ productsRouter.patch(
   '/:id',
   isAdmin,
   asyncHandler(async (req, res) => {
-    const body = validate<{
-      name?: string;
-      sku?: string;
-      originSku?: string;
-      image?: string | null;
-      description?: string | null;
-      active?: boolean;
-      unitPrice?: number;
-      sellingPrice?: number;
-      weight?: number;
-      tierId?: string;
-      categoryId?: string;
-      packingId?: string;
-      supplierIds?: string[];
-    }>(productPatchValidation, req.body);
+    const body = validate(productPatchValidation, req.body);
 
     const existing = await prisma.product.findFirst({
       where: { id: req.params.id, deleted_at: null },
@@ -182,7 +154,7 @@ productsRouter.patch(
   '/:id/status',
   isAdmin,
   asyncHandler(async (req, res) => {
-    const body = validate<{ active: boolean }>(productStatusValidation, req.body);
+    const body = validate(productStatusValidation, req.body);
 
     const existing = await prisma.product.findFirst({
       where: { id: req.params.id, deleted_at: null },
