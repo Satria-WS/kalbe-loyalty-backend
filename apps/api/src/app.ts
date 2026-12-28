@@ -7,15 +7,14 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import { initRoutes } from './routes';
 
-
 const app = express();
 
 const limiter = rateLimit({
   windowMs: config.get('rateLimit.windowMs'),
   max: config.get('rateLimit.max'),
   standardHeaders: true,
-  legacyHeaders:false
-})
+  legacyHeaders: false,
+});
 app.use(limiter);
 app.use(helmet());
 app.use(compression());
@@ -23,7 +22,7 @@ app.use(cors({ origin: config.get('cors.origin'), credentials: config.get('cors.
 app.use(cookieParser());
 
 // route
- initRoutes(app);
+initRoutes(app);
 
 // app.use('/api/', indexRouter.get('/', (req: Request, res: Response) => {
 //   res.send('app is working');
@@ -31,12 +30,11 @@ app.use(cookieParser());
 // port
 const port: number = config.get('port') || 9000;
 
-
-
 // Start server when executed directly; tests import the app without listening.
 if (require.main === module) {
   app.listen(port, () => {
-    console.log(`Server is running on http://localhost:${port} in %s mode ` , app.get('env'));
+    // eslint-disable-next-line no-console -- one-time server startup message
+    console.log(`Server is running on http://localhost:${port} in %s mode `, app.get('env'));
   });
 }
 

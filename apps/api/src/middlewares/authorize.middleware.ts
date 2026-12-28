@@ -7,7 +7,9 @@ export function isAdmin(req: Request, res: Response, next: NextFunction) {
   if (isNil(modifiedRequest.user)) {
     return res.status(401).send('Not Authorized');
   }
-  const hasAdminRole = modifiedRequest.user.roles?.some((role) => role.name.toLowerCase() === 'admin');
+  const hasAdminRole = modifiedRequest.user.roles?.some(
+    (role) => role.name.toLowerCase() === 'admin',
+  );
   if (!hasAdminRole) {
     return res.status(403).json({ error: 'Forbidden' });
   }

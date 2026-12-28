@@ -32,7 +32,9 @@ export const productPatchValidation = Joi.object({
   categoryId: relationId,
   packingId: relationId,
   supplierIds: Joi.array().items(relationId),
-}).min(1).unknown(false);
+})
+  .min(1)
+  .unknown(false);
 
 export const productStatusValidation = Joi.object({
   active: Joi.boolean().required(),
