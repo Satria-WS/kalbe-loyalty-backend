@@ -6,29 +6,10 @@ import { movementValidation, transferValidation } from '../validation/inventory.
 import { asyncHandler } from '../utils/async-handler';
 import { parsePagination } from '../utils/pagination';
 import { validate } from '../utils/validate';
-import { postMovement, transferStock, reverseTransaction } from '../services/inventory.service';
+import { postMovement, transferStock, reverseTransaction } from '../services/inventory';
 
 export const transactionsRouter = Router();
 transactionsRouter.use(isAuthenticated);
-
-interface MovementBody {
-  type: MovementType;
-  quantity: number;
-  locationId: string;
-  supplierId?: string | null;
-  date?: string | Date;
-  referenceNo?: string | null;
-  remark?: string | null;
-}
-
-interface TransferBody {
-  quantity: number;
-  fromLocationId: string;
-  toLocationId: string;
-  date?: string | Date;
-  referenceNo?: string | null;
-  remark?: string | null;
-}
 
 // Turns query string filters into a Prisma filter object.
 function buildTransactionFilters(
@@ -83,7 +64,7 @@ transactionsRouter.get(
 // POST /api/transactions/products/:productId/movements
 // POST /api/transactions/products/:productId/transactions  (same handler, older alias)
 async function handlePostMovement(req: Request, res: Response) {
-  const body = validate<MovementBody>(movementValidation, req.body);
+  const body = validate(movementValidation, req.body);
   const result = await postMovement({ ...body, productId: req.params.productId });
   res.status(201).json({ data: result });
 }
@@ -95,7 +76,7 @@ transactionsRouter.post('/products/:productId/transactions', asyncHandler(handle
 transactionsRouter.post(
   '/products/:productId/transfers',
   asyncHandler(async (req, res) => {
-    const body = validate<TransferBody>(transferValidation, req.body);
+    const body = validate(transferValidation, req.body);
     const result = await transferStock({ ...body, productId: req.params.productId });
     res.status(201).json({ data: result });
   }),
