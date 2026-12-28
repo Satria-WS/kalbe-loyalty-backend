@@ -1,109 +1,86 @@
-import { Router, Request, Response, NextFunction } from 'express';
-import prisma from '../utils/prisma';
+import { Router } from 'express';
 import { isAuthenticated } from '../middlewares/isAuthenticated.middleware';
 import { isAdmin } from '../middlewares/authorize.middleware';
-import { referenceValidation } from '../validation/reference.validation';
+import { referenceValidation, ReferenceKind } from '../validation/reference.validation';
+import { asyncHandler } from '../utils/async-handler';
+import { AppError } from '../utils/app-error';
+import { validate } from '../utils/validate';
+import {
+  listReferenceItems,
+  createReferenceItem,
+  updateReferenceItem,
+  setReferenceActive,
+} from '../services/reference.service';
 
 export const referencesRouter = Router();
-
 referencesRouter.use(isAuthenticated);
 
-type ReferenceKind = 'supplier' | 'tier' | 'category' | 'packing' | 'storageLocation';
-
-async function listReference(kind: ReferenceKind, req: Request, res: Response, next: NextFunction) {
-  try {
-    const items = kind === 'supplier'
-      ? await prisma.supplier.findMany({ orderBy: { name: 'asc' } })
-      : kind === 'tier'
-        ? await prisma.tier.findMany({ orderBy: { name: 'asc' } })
-        : kind === 'category'
-          ? await prisma.category.findMany({ orderBy: { name: 'asc' } })
-          : kind === 'packing'
-            ? await prisma.packing.findMany({ orderBy: { name: 'asc' } })
-            : await prisma.storageLocation.findMany({ orderBy: { name: 'asc' } });
-    res.json({ data: items });
-  } catch (error) {
-    next(error);
-  }
-}
-
+// Registers the 5 CRUD routes for one reference table:
+//   GET    /:path
+//   POST   /:path             (admin)
+//   PATCH  /:path/:id         (admin)
+//   DELETE /:path/:id         (admin, sets isActive = false)
+//   PATCH  /:path/:id/status  (admin)
 function mountReference(path: string, kind: ReferenceKind) {
-  referencesRouter.get(`/${path}`, (req, res, next) => listReference(kind, req, res, next));
-  referencesRouter.post(`/${path}`, isAdmin, async (req, res, next) => {
-    const validation = referenceValidation(kind).validate(req.body);
-    if (validation.error) return res.status(400).json({ error: validation.error.message });
-    try {
-      const data = validation.value;
-      const item = kind === 'supplier'
-        ? await prisma.supplier.create({ data })
-        : kind === 'tier'
-          ? await prisma.tier.create({ data })
-          : kind === 'category'
-            ? await prisma.category.create({ data })
-            : kind === 'packing'
-              ? await prisma.packing.create({ data })
-              : await prisma.storageLocation.create({ data });
+  referencesRouter.get(
+    `/${path}`,
+    asyncHandler(async (_req, res) => {
+      const items = await listReferenceItems(kind);
+      res.json({ data: items });
+    }),
+  );
+
+  referencesRouter.post(
+    `/${path}`,
+    isAdmin,
+    asyncHandler(async (req, res) => {
+      const data = validate<Record<string, unknown>>(referenceValidation(kind), req.body);
+      const item = await createReferenceItem(kind, data);
       res.status(201).json({ data: item });
-    } catch (error) {
-      next(error);
-    }
-  });
-  referencesRouter.patch(`/${path}/:id`, isAdmin, async (req, res, next) => {
-    const validation = referenceValidation(kind, true).validate(req.body);
-    if (validation.error) return res.status(400).json({ error: validation.error.message });
-    try {
-      const data = validation.value;
-      const item = kind === 'supplier'
-        ? await prisma.supplier.update({ where: { id: req.params.id }, data })
-        : kind === 'tier'
-          ? await prisma.tier.update({ where: { id: req.params.id }, data })
-          : kind === 'category'
-            ? await prisma.category.update({ where: { id: req.params.id }, data })
-            : kind === 'packing'
-              ? await prisma.packing.update({ where: { id: req.params.id }, data })
-              : await prisma.storageLocation.update({ where: { id: req.params.id }, data });
+    }),
+  );
+
+  referencesRouter.patch(
+    `/${path}/:id`,
+    isAdmin,
+    asyncHandler(async (req, res) => {
+      const data = validate<Record<string, unknown>>(referenceValidation(kind, true), req.body);
+      const item = await updateReferenceItem(kind, req.params.id, data);
       res.json({ data: item });
-    } catch (error) {
-      next(error);
-    }
-  });
-  referencesRouter.delete(`/${path}/:id`, isAdmin, async (req, res, next) => {
-    try {
-      const data = { isActive: false };
-      if (kind === 'supplier') await prisma.supplier.update({ where: { id: req.params.id }, data });
-      if (kind === 'tier') await prisma.tier.update({ where: { id: req.params.id }, data });
-      if (kind === 'category') await prisma.category.update({ where: { id: req.params.id }, data });
-      if (kind === 'packing') await prisma.packing.update({ where: { id: req.params.id }, data });
-      if (kind === 'storageLocation') await prisma.storageLocation.update({ where: { id: req.params.id }, data });
+    }),
+  );
+
+  referencesRouter.delete(
+    `/${path}/:id`,
+    isAdmin,
+    asyncHandler(async (req, res) => {
+      await setReferenceActive(kind, req.params.id, false);
       res.status(204).send();
-    } catch (error) {
-      next(error);
-    }
-  });
-  referencesRouter.patch(`/${path}/:id/status`, isAdmin, async (req, res, next) => {
-    try {
+    }),
+  );
+
+  referencesRouter.patch(
+    `/${path}/:id/status`,
+    isAdmin,
+    asyncHandler(async (req, res) => {
       if (typeof req.body.isActive !== 'boolean') {
-        return res.status(400).json({ error: 'isActive must be a boolean' });
+        throw new AppError(400, 'isActive must be a boolean');
       }
-      const data = { isActive: req.body.isActive };
-      const item = kind === 'supplier'
-        ? await prisma.supplier.update({ where: { id: req.params.id }, data })
-        : kind === 'tier'
-          ? await prisma.tier.update({ where: { id: req.params.id }, data })
-          : kind === 'category'
-            ? await prisma.category.update({ where: { id: req.params.id }, data })
-            : kind === 'packing'
-              ? await prisma.packing.update({ where: { id: req.params.id }, data })
-              : await prisma.storageLocation.update({ where: { id: req.params.id }, data });
+      const item = await setReferenceActive(kind, req.params.id, req.body.isActive);
       res.json({ data: item });
-    } catch (error) {
-      next(error);
-    }
-  });
+    }),
+  );
 }
 
-mountReference('suppliers', 'supplier');
-mountReference('tiers', 'tier');
-mountReference('categories', 'category');
-mountReference('packings', 'packing');
-mountReference('storage-locations', 'storageLocation');
+// (URL segment, reference kind)
+const referenceRoutes: Array<[string, ReferenceKind]> = [
+  ['suppliers', 'supplier'],
+  ['tiers', 'tier'],
+  ['categories', 'category'],
+  ['packings', 'packing'],
+  ['storage-locations', 'storageLocation'],
+];
+
+for (const [path, kind] of referenceRoutes) {
+  mountReference(path, kind);
+}
