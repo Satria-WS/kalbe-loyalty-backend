@@ -18,7 +18,7 @@ export const authRouter = Router();
 authRouter.post(
   '/login',
   asyncHandler(async (req, res) => {
-    const body = validate<{ email: string; password: string }>(loginValidation, req.body);
+    const body = validate(loginValidation, req.body);
 
     // 1. Find the user by email (deleted users cannot log in).
     const user = await prisma.user.findFirst({
@@ -47,15 +47,7 @@ authRouter.post(
   '/register',
   isAdmin,
   asyncHandler(async (req, res) => {
-    const body = validate<{
-      first_name: string;
-      last_name?: string | null;
-      address?: string | null;
-      email: string;
-      password: string;
-      roles: number[];
-      company?: string | null;
-    }>(userCreateValidation, req.body);
+    const body = validate(userCreateValidation, req.body);
 
     // 1. Email must be unique.
     const existingUser = await prisma.user.findFirst({ where: { email: body.email } });
@@ -99,10 +91,7 @@ authRouter.post(
     const requestUser = (req as RequestModified).user;
     if (!requestUser) throw new AppError(401, 'Not Authorized');
 
-    const body = validate<{ old_password: string; new_password: string }>(
-      changePasswordValidation,
-      req.body,
-    );
+    const body = validate(changePasswordValidation, req.body);
 
     // 1. The old password must be correct.
     const isPasswordMatching = await compare(body.old_password, requestUser.password);

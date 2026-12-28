@@ -29,10 +29,7 @@ adminRouter.get(
 adminRouter.patch(
   '/users/:id',
   asyncHandler(async (req, res) => {
-    const body = validate<{ companyId?: string; roleIds?: number[] }>(
-      adminUserUpdateValidation,
-      req.body,
-    );
+    const body = validate(adminUserUpdateValidation, req.body);
 
     // 1. Make sure the user exists and is not deleted.
     const existingUser = await prisma.user.findFirst({
