@@ -1,104 +1,123 @@
-import { Router, Request, Response, NextFunction } from 'express';
+import { Router } from 'express';
 import prisma from '../utils/prisma';
 import { isAuthenticated } from '../middlewares/isAuthenticated.middleware';
 import { isAdmin } from '../middlewares/authorize.middleware';
-import Joi from 'joi';
+import { asyncHandler } from '../utils/async-handler';
+import { AppError } from '../utils/app-error';
+import { validate } from '../utils/validate';
+import { adminUserUpdateValidation } from '../validation/user.validation';
+import { removeSensitiveFields } from '../utils/sanitize-user';
+import { RequestModified } from '../interfaces/auth.interface';
 
 export const adminRouter = Router();
 adminRouter.use(isAuthenticated, isAdmin);
 
-adminRouter.get('/users', async (_req: Request, res: Response, next: NextFunction) => {
-  try {
+// GET /api/admin/users -> list all users (without password / tokenVersion).
+adminRouter.get(
+  '/users',
+  asyncHandler(async (_req, res) => {
     const users = await prisma.user.findMany({
       where: { deleted_at: null },
       include: { roles: true, company: true },
       orderBy: { createdAt: 'desc' },
     });
-    res.json({
-      data: users.map((user) => {
-        const safe = { ...user } as Partial<typeof user>;
-        delete safe.password;
-        delete safe.tokenVersion;
-        return safe;
-      }),
-    });
-  } catch (error) {
-    next(error);
-  }
-});
+    res.json({ data: users.map(removeSensitiveFields) });
+  }),
+);
 
-adminRouter.patch('/users/:id', async (req: Request, res: Response, next: NextFunction) => {
-  const validation = Joi.object({
-    companyId: Joi.string().uuid(),
-    roleIds: Joi.array().items(Joi.number().integer().positive()).min(1),
-  }).min(1).unknown(false).validate(req.body);
-  if (validation.error) return res.status(400).json({ error: validation.error.message });
-  try {
-    const body = validation.value;
-    const existing = await prisma.user.findFirst({
+// PATCH /api/admin/users/:id -> change a user's company and/or roles.
+adminRouter.patch(
+  '/users/:id',
+  asyncHandler(async (req, res) => {
+    const body = validate<{ companyId?: string; roleIds?: number[] }>(
+      adminUserUpdateValidation,
+      req.body,
+    );
+
+    // 1. Make sure the user exists and is not deleted.
+    const existingUser = await prisma.user.findFirst({
       where: { id: req.params.id, deleted_at: null },
       select: { id: true },
     });
-    if (!existing) return res.status(404).json({ error: 'Record not found' });
+    if (!existingUser) throw new AppError(404, 'Record not found');
+
+    // 2. Make sure the new company is active.
     if (body.companyId) {
       const company = await prisma.company.findFirst({
         where: { id: body.companyId, isActive: true },
         select: { id: true },
       });
-      if (!company) return res.status(404).json({ error: 'Active company not found' });
+      if (!company) throw new AppError(404, 'Active company not found');
     }
+
+    // 3. Make sure every requested role exists.
     if (body.roleIds) {
-      const roleCount = await prisma.role.count({ where: { id: { in: body.roleIds } } });
-      if (roleCount !== body.roleIds.length) return res.status(404).json({ error: 'One or more roles not found' });
+      const roleCount = await prisma.role.count({
+        where: { id: { in: body.roleIds } },
+      });
+      if (roleCount !== body.roleIds.length) {
+        throw new AppError(404, 'One or more roles not found');
+      }
     }
+
+    // 4. Update only the fields that were sent.
+    //    Changing roles also increments tokenVersion so old tokens stop working.
     const user = await prisma.user.update({
       where: { id: req.params.id },
       data: {
         ...(body.companyId ? { company: { connect: { id: body.companyId } } } : {}),
         ...(body.roleIds
-          ? { roles: { set: body.roleIds.map((id: number) => ({ id })) }, tokenVersion: { increment: 1 } }
+          ? {
+              roles: { set: body.roleIds.map((id) => ({ id })) },
+              tokenVersion: { increment: 1 },
+            }
           : {}),
       },
       include: { roles: true, company: true },
     });
-    const safe = { ...user } as Partial<typeof user>;
-    delete safe.password;
-    delete safe.tokenVersion;
-    res.json({ data: safe });
-  } catch (error) {
-    next(error);
-  }
-});
+    res.json({ data: removeSensitiveFields(user) });
+  }),
+);
 
-adminRouter.delete('/users/:id', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const existing = await prisma.user.findFirst({
+// DELETE /api/admin/users/:id -> soft delete a user and invalidate their sessions.
+adminRouter.delete(
+  '/users/:id',
+  asyncHandler(async (req, res) => {
+    const existingUser = await prisma.user.findFirst({
       where: { id: req.params.id, deleted_at: null },
       select: { id: true },
     });
-    if (!existing) return res.status(404).json({ error: 'Record not found' });
+    if (!existingUser) throw new AppError(404, 'Record not found');
+
+    const requestUser = (req as RequestModified).user;
     await prisma.user.update({
       where: { id: req.params.id },
-      data: { deleted_at: new Date(), deleted_by_id: (req as Request & { user?: { id: string } }).user?.id, tokenVersion: { increment: 1 } },
+      data: {
+        deleted_at: new Date(),
+        deleted_by_id: requestUser?.id,
+        tokenVersion: { increment: 1 },
+      },
     });
     res.status(204).send();
-  } catch (error) {
-    next(error);
-  }
-});
+  }),
+);
 
-adminRouter.get('/roles', async (_req: Request, res: Response, next: NextFunction) => {
-  try {
-    res.json({ data: await prisma.role.findMany({ orderBy: { name: 'asc' } }) });
-  } catch (error) {
-    next(error);
-  }
-});
+// GET /api/admin/roles -> list all roles for dropdowns.
+adminRouter.get(
+  '/roles',
+  asyncHandler(async (_req, res) => {
+    const roles = await prisma.role.findMany({ orderBy: { name: 'asc' } });
+    res.json({ data: roles });
+  }),
+);
 
-adminRouter.get('/companies', async (_req: Request, res: Response, next: NextFunction) => {
-  try {
-    res.json({ data: await prisma.company.findMany({ orderBy: { name: 'asc' } }) });
-  } catch (error) {
-    next(error);
-  }
-});
+// GET /api/admin/companies -> list all companies for dropdowns.
+adminRouter.get(
+  '/companies',
+  asyncHandler(async (_req, res) => {
+    const companies = await prisma.company.findMany({
+      orderBy: { name: 'asc' },
+    });
+    res.json({ data: companies });
+  }),
+);
