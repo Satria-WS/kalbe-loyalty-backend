@@ -34,7 +34,7 @@ function mountReference(path: string, kind: ReferenceKind) {
     `/${path}`,
     isAdmin,
     asyncHandler(async (req, res) => {
-      const data = validate<Record<string, unknown>>(referenceValidation(kind), req.body);
+      const data = validate(referenceValidation(kind), req.body);
       const item = await createReferenceItem(kind, data);
       res.status(201).json({ data: item });
     }),
@@ -44,7 +44,7 @@ function mountReference(path: string, kind: ReferenceKind) {
     `/${path}/:id`,
     isAdmin,
     asyncHandler(async (req, res) => {
-      const data = validate<Record<string, unknown>>(referenceValidation(kind, true), req.body);
+      const data = validate(referenceValidation(kind, true), req.body);
       const item = await updateReferenceItem(kind, req.params.id, data);
       res.json({ data: item });
     }),

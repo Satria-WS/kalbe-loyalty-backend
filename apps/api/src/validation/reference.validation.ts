@@ -1,49 +1,51 @@
-import Joi from 'joi';
+import { z } from 'zod';
+import { hasAtLeastOneField, optionalNullableText } from './common';
 
 export type ReferenceKind = 'supplier' | 'tier' | 'category' | 'packing' | 'storageLocation';
 
-export function referenceValidation(kind: ReferenceKind, partial = false) {
-  let schema: Joi.ObjectSchema;
-  if (kind === 'supplier') {
-    schema = Joi.object({
-      name: Joi.string().min(1).max(255),
-      address: Joi.string().min(1).max(255),
-      telephone: Joi.string().min(1).max(255),
-      email: Joi.string().email(),
-      contactPerson: Joi.string().min(1).max(255),
-      isActive: Joi.boolean(),
-    });
-  } else if (kind === 'packing') {
-    schema = Joi.object({
-      name: Joi.string().min(1).max(255),
-      dimension: Joi.string().min(1).max(255),
-      price: Joi.number().integer().min(0),
-      isActive: Joi.boolean(),
-    });
-  } else if (kind === 'storageLocation') {
-    schema = Joi.object({
-      code: Joi.string().min(1).max(191),
-      name: Joi.string().min(1).max(255),
-      description: Joi.string().allow('', null),
-      isActive: Joi.boolean(),
-    });
-  } else {
-    schema = Joi.object({
-      name: Joi.string().min(1).max(255),
-      description: Joi.string().allow('', null),
-      isActive: Joi.boolean(),
-    });
-  }
+// Builds the create schema and the patch schema (all fields optional, at least one required).
+function buildReferenceSchemas<T extends z.ZodRawShape>(fields: T) {
+  const create = z.strictObject(fields);
+  const update = create.partial().refine(hasAtLeastOneField, {
+    message: 'At least one field is required',
+  });
+  return { create, update };
+}
 
-  if (!partial) {
-    const requiredFields: Record<ReferenceKind, string[]> = {
-      supplier: ['name', 'address', 'telephone', 'email', 'contactPerson'],
-      packing: ['name', 'dimension', 'price'],
-      storageLocation: ['code', 'name'],
-      tier: ['name'],
-      category: ['name'],
-    };
-    schema = schema.fork(requiredFields[kind], (field) => field.required());
-  }
-  return partial ? schema.min(1).unknown(false) : schema.unknown(false);
+const referenceSchemas = {
+  supplier: buildReferenceSchemas({
+    name: z.string().min(1).max(255),
+    address: z.string().min(1).max(255),
+    telephone: z.string().min(1).max(255),
+    email: z.email(),
+    contactPerson: z.string().min(1).max(255),
+    isActive: z.boolean().optional(),
+  }),
+  packing: buildReferenceSchemas({
+    name: z.string().min(1).max(255),
+    dimension: z.string().min(1).max(255),
+    price: z.coerce.number().int().min(0),
+    isActive: z.boolean().optional(),
+  }),
+  storageLocation: buildReferenceSchemas({
+    code: z.string().min(1).max(191),
+    name: z.string().min(1).max(255),
+    description: optionalNullableText,
+    isActive: z.boolean().optional(),
+  }),
+  tier: buildReferenceSchemas({
+    name: z.string().min(1).max(255),
+    description: optionalNullableText,
+    isActive: z.boolean().optional(),
+  }),
+  category: buildReferenceSchemas({
+    name: z.string().min(1).max(255),
+    description: optionalNullableText,
+    isActive: z.boolean().optional(),
+  }),
+} satisfies Record<ReferenceKind, unknown>;
+
+export function referenceValidation<K extends ReferenceKind>(kind: K, partial = false) {
+  const schemas = referenceSchemas[kind];
+  return partial ? schemas.update : schemas.create;
 }
