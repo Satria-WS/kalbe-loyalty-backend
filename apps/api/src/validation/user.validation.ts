@@ -25,6 +25,13 @@ export const userCreateValidation = Joi.object({
   company: Joi.string().min(1).max(255).allow(null, ''),
 });
 
+export const adminUserUpdateValidation = Joi.object({
+  companyId: Joi.string().uuid(),
+  roleIds: Joi.array().items(Joi.number().integer().positive()).min(1),
+})
+  .min(1)
+  .unknown(false);
+
 export function userValidatorsPut(user: UserPutBody) {
   const schema = Joi.object({
     first_name: Joi.string().min(1).max(255),
