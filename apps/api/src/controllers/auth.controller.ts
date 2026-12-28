@@ -1,205 +1,153 @@
 import { compare, hash } from 'bcrypt';
-import config from 'config';
-import { NextFunction, Request, Response, Router } from 'express';
-import { sign, Secret } from 'jsonwebtoken';
-import { pick } from 'ramda';
-import { ChangePasswordData, RequestModified, TokenData } from '../interfaces/auth.interface';
-import { changePasswordValidation, loginValidation } from '../validation/auth.validation';
-import prisma from '../utils/prisma';
-import { User } from '@prisma/client';
-import { userValidatorsPost } from '../validation/user.validation';
+import { Router } from 'express';
 import { isAuthenticated } from '../middlewares/isAuthenticated.middleware';
 import { isAdmin } from '../middlewares/authorize.middleware';
+import { RequestModified } from '../interfaces/auth.interface';
+import { loginValidation, changePasswordValidation } from '../validation/auth.validation';
+import { userCreateValidation } from '../validation/user.validation';
+import prisma from '../utils/prisma';
+import { asyncHandler } from '../utils/async-handler';
+import { AppError } from '../utils/app-error';
+import { validate } from '../utils/validate';
+import { toUserProfile } from '../utils/sanitize-user';
+import { authCookieOptions, createToken } from '../utils/auth-token';
 
 export const authRouter = Router();
 
-// login
-authRouter.post('/login', async (req: Request, res: Response, next: NextFunction) => {
-  const { error } = loginValidation(req.body);
+// POST /api/auth/login
+authRouter.post(
+  '/login',
+  asyncHandler(async (req, res) => {
+    const body = validate<{ email: string; password: string }>(loginValidation, req.body);
 
-  if (error) {
-    return res.status(400).send({ error: error });
-  }
-  try {
-    const findUser = await prisma.user.findFirst({
-      where: { email: req.body.email, deleted_at: null },
+    // 1. Find the user by email (deleted users cannot log in).
+    const user = await prisma.user.findFirst({
+      where: { email: body.email, deleted_at: null },
       include: { roles: true, company: true },
     });
+    if (!user) throw new AppError(400, 'Email not found');
 
-    if (!findUser) {
-      return res.status(400).send({ error: 'Email not found' });
-    }
+    // 2. Check the password.
+    const isPasswordMatching = await compare(body.password, user.password);
+    if (!isPasswordMatching) throw new AppError(400, 'Password not matching');
 
-    const isPasswordMatching = await compare(req.body.password, findUser.password);
+    // 3. Create the token and store it in a cookie.
+    const tokenData = createToken(user);
+    res.cookie('Authorization', tokenData.token, {
+      ...authCookieOptions(),
+      maxAge: tokenData.expiresIn * 1000,
+    });
 
-    if (!isPasswordMatching) {
-      return res.status(400).send({ error: 'Password not matching' });
-    }
+    res.status(200).json({ message: 'login', data: toUserProfile(user) });
+  }),
+);
 
-    const tokenData = createToken(findUser);
-    const cookie = createCookie(tokenData);
+// POST /api/auth/register (admin only)
+authRouter.post(
+  '/register',
+  isAdmin,
+  asyncHandler(async (req, res) => {
+    const body = validate<{
+      first_name: string;
+      last_name?: string | null;
+      address?: string | null;
+      email: string;
+      password: string;
+      roles: number[];
+      company?: string | null;
+    }>(userCreateValidation, req.body);
 
-    res.setHeader('Set-Cookie', [cookie]);
-    const safeUser = pick(['id', 'first_name', 'last_name', 'address', 'email', 'roles', 'company'], findUser);
-    res.status(200).json({ message: 'login', data: safeUser });
-  } catch (error) {
-    return next(error);
-  }
-});
+    // 1. Email must be unique.
+    const existingUser = await prisma.user.findFirst({ where: { email: body.email } });
+    if (existingUser) throw new AppError(400, 'User already exist');
 
-// register
-authRouter.post('/register', isAdmin, async (req: Request, res: Response, next: NextFunction) => {
-  const { error } = userValidatorsPost(req.body);
+    // 2. Hash the password before saving it.
+    const hashedPassword = await hash(body.password, 10);
 
-  if (error) {
-    return res.status(400).send({ error: error });
-  }
-  try {
-    const user = await prisma.user.findFirst({ where: { email: req.body.email } });
-
-    if (user) {
-      return res.status(400).send({ error: 'User already exist' });
-    }
-
-    const hashedPassword = await hash(req.body.password, 10);
-
-    const createdUserData = await prisma.user.create({
+    // 3. Save the user and connect roles/company.
+    const createdUser = await prisma.user.create({
       data: {
-        first_name: req.body.first_name,
-        last_name: req.body.last_name,
-        address: req.body.address,
-        email: req.body.email,
-        company: req.body.company ? { connect: { id: req.body.company } } : undefined,
+        first_name: body.first_name,
+        last_name: body.last_name,
+        address: body.address,
+        email: body.email,
+        company: body.company ? { connect: { id: body.company } } : undefined,
         roles: {
-          connect: req.body.roles.map((roleId: number) => {
-            return { id: roleId };
-          })
+          connect: body.roles.map((roleId) => ({ id: roleId })),
         },
-        password: hashedPassword
+        password: hashedPassword,
       },
       include: {
-        roles: {
-          select: {
-            id: true,
-            name: true
-          }
-        },
-        company: true
-      }
+        roles: { select: { id: true, name: true } },
+        company: true,
+      },
     });
 
+    const { id, first_name, last_name, email, address, roles } = createdUser;
     res.status(201).json({
-      data: pick(['id', 'first_name', 'last_name', 'email', 'address', 'roles'], createdUserData),
-      message: 'created'
+      data: { id, first_name, last_name, email, address, roles },
+      message: 'created',
     });
-  } catch (error) {
-    return next(error);
-  }
-});
+  }),
+);
 
+// POST /api/auth/change-password
+authRouter.post(
+  '/change-password',
+  isAuthenticated,
+  asyncHandler(async (req, res) => {
+    const requestUser = (req as RequestModified).user;
+    if (!requestUser) throw new AppError(401, 'Not Authorized');
 
-// change-password
-authRouter.post('/change-password', isAuthenticated, async (req: Request, res: Response, next: NextFunction) => {
-  const modifiedRequest = req as RequestModified;
-  const body = req.body as ChangePasswordData;
+    const body = validate<{ old_password: string; new_password: string }>(
+      changePasswordValidation,
+      req.body,
+    );
 
-  const { error } = changePasswordValidation(body);
+    // 1. The old password must be correct.
+    const isPasswordMatching = await compare(body.old_password, requestUser.password);
+    if (!isPasswordMatching) throw new AppError(400, 'Old password not matching');
 
-  if (error) {
-    return res.status(400).send({ error: error });
-  }
-  try {
-    if (!modifiedRequest.user) {
-      return res.status(401).send('Not Authorized');
-    }
-    const isPasswordMatching = await compare(body.old_password, modifiedRequest.user.password);
-
-    if (!isPasswordMatching) {
-      return res.status(400).send({ error: 'Old password not matching' });
-    }
-
+    // 2. Save the new hash and invalidate old tokens.
     const hashedPassword = await hash(body.new_password, 10);
-
     await prisma.user.update({
-      where: { id: modifiedRequest.user.id },
-      data: { password: hashedPassword, tokenVersion: { increment: 1 } }
+      where: { id: requestUser.id },
+      data: { password: hashedPassword, tokenVersion: { increment: 1 } },
     });
 
-    res.clearCookie('Authorization', cookieOptions());
+    // 3. The user has to log in again with the new password.
+    res.clearCookie('Authorization', authCookieOptions());
     res.status(200).json({ message: 'password changed' });
-  } catch (error) {
-    return next(error);
-  }
-});
+  }),
+);
 
-// me
-authRouter.get('/me', isAuthenticated, async (req: Request, res: Response) => {
-  const modifiedRequest = req as RequestModified;
-  if (!modifiedRequest.user) {
-    return res.status(401).send('Not Authorized');
-  }
-  const userNoPassword = pick(
-    ['id', 'first_name', 'last_name', 'address', 'email', 'roles', 'company'],
-    modifiedRequest.user,
-  );
+// GET /api/auth/me -> currently logged-in user's profile.
+authRouter.get(
+  '/me',
+  isAuthenticated,
+  asyncHandler(async (req, res) => {
+    const requestUser = (req as RequestModified).user;
+    if (!requestUser) throw new AppError(401, 'Not Authorized');
 
-  res.status(200).json({ ...userNoPassword });
-});
+    res.status(200).json(toUserProfile(requestUser));
+  }),
+);
 
-// logout
-authRouter.post('/logout', isAuthenticated, async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const modifiedRequest = req as RequestModified;
-    if (!modifiedRequest.user) {
-      return res.status(401).json({ error: 'Not Authorized' });
-    }
+// POST /api/auth/logout
+authRouter.post(
+  '/logout',
+  isAuthenticated,
+  asyncHandler(async (req, res) => {
+    const requestUser = (req as RequestModified).user;
+    if (!requestUser) throw new AppError(401, 'Not Authorized');
+
+    // Increment tokenVersion so the old token can no longer be used.
     await prisma.user.update({
-      where: { id: modifiedRequest.user.id },
+      where: { id: requestUser.id },
       data: { tokenVersion: { increment: 1 } },
     });
-    res.clearCookie('Authorization', cookieOptions());
+
+    res.clearCookie('Authorization', authCookieOptions());
     res.status(200).json({ message: 'logged out' });
-  } catch (error) {
-    return next(error);
-  }
-});
-
-function createToken(user: User): TokenData {
-  const expiresIn = Number(config.get('jwt.expired'));
-  const findUser = user as User & { roles?: Array<{ name: string }> };
-  const secret = config.get('secretKey') as Secret;
-  return {
-    expiresIn,
-    token: sign(
-      {
-        sub: user.id,
-        roles: findUser.roles?.map((role) => role.name) || [],
-        tokenVersion: user.tokenVersion,
-      },
-      secret,
-      { expiresIn },
-    ),
-  };
-}
-
-function createCookie(tokenData: TokenData) {
-  const isProduction = config.get('env') === 'production';
-  const parts = [
-    `Authorization=${tokenData.token}`,
-    `Max-Age=${tokenData.expiresIn}`,
-    'Path=/',
-    'HttpOnly',
-    'SameSite=Lax',
-  ];
-  if (isProduction) parts.push('Secure');
-  return parts.join('; ');
-}
-
-function cookieOptions() {
-  return {
-    path: '/',
-    httpOnly: true,
-    sameSite: 'lax' as const,
-    secure: config.get('env') === 'production',
-  };
-}
+  }),
+);
